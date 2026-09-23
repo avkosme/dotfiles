@@ -214,6 +214,17 @@ git commit -m "feat(ssh): update aliases"
 rm -f ~/.ssh_aliases.local ~/.config/sops/decrypted/ssh_aliases.local
 ```
 
+### # Load private aliases (if file exists)
+
+Add the following to your `~/.zshrc` or `~/.bashrc` for automatic loading:
+
+```bash
+# Load private aliases (if file exists)
+if [[ -f ~/.ssh_aliases.local ]]; then
+  source ~/.ssh_aliases.local
+fi
+```
+
 ---
 
 ## 🛠️ Adding a New Package
