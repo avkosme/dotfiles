@@ -107,7 +107,7 @@ source $ZSH/oh-my-zsh.sh
 #
 
 alias ggs='git status'
-ggc() { git commit -m "`git branch --show-current`: $1" ; }
+ggc() { git commit -m "`git branch --show-current` - $1" ; }
 ggp() { git push origin "`git branch --show-current`" ; }
 myip() { curl -s http://whatismyip.akamai.com/; }
 
