@@ -5,38 +5,44 @@
 ```
 ~/.dotfiles/
 ├── scripts/
+│   ├── install.sh              # Bootstrap: CLI tools, Oh My Zsh, symlinks
 │   ├── symlink.sh              # Custom symlink manager (no external deps)
-│   └── load-ssh-aliases.sh     # SOPS decrypt + symlink helper
+│   ├── load-ssh-aliases.sh     # SOPS decrypt + symlink helper
+│   └── update-ai-coding-agent.sh  # Update opencode / qwen and other agents
 ├── stow/
 │   ├── ghostty/                # Terminal emulator config
-│   ├── git/                    # Git global config & ignores
-│   ├── ssh/                    # SSH configs + encrypted aliases
-│   │   ├── .ssh_aliases.local.age  # 🔐 Encrypted private aliases
-│   │   └── .ssh/
-│   │       └── config          # Public SSH config with Include
-│   ├── zsh/                    # Shell configuration
-│   └── ...                     # Add more packages as needed
-├── .sops.yaml                  # SOPS encryption config
+│   │   └── .config/ghostty/config
+│   ├── ssh/                    # 🔐 Encrypted private SSH aliases
+│   │   └── .ssh_aliases.local.age
+│   └── zshrc/                  # Shell configuration + aliases
+│       └── .zshrc
+├── .gitignore                  # Ignores secrets (.env, .sops.yaml, etc.)
 ├── README.md
-└── .gitignore
+└── ...                         # Add more packages as needed
 ```
+
+> `.sops.yaml` is created locally and is not committed (it is listed in `.gitignore`).
 
 ---
 
 ## 🚀 Quick Start
 
 ```bash
-# 1. Clone the repository
+# 0. (Optional) Full bootstrap: CLI tools, Oh My Zsh, symlinks, scripts
 git clone https://github.com/avkosme/dotfiles.git ~/.dotfiles
 cd ~/.dotfiles
+./scripts/install.sh
 
-# 2. (Optional) Preview what will be linked
+# Or apply packages manually:
+# 1. (Optional) Preview what will be linked
 ./scripts/symlink.sh -d ghostty
 
-# 3. Apply configuration for a package
+# 2. Apply configuration for a package
 ./scripts/symlink.sh ghostty
+./scripts/symlink.sh zshrc
+./scripts/symlink.sh ssh
 
-# 4. Verify
+# 3. Verify
 ls -la ~/.config/ghostty/config  # Should show a symlink → ~/.dotfiles/stow/ghostty/...
 ```
 
@@ -47,11 +53,8 @@ ls -la ~/.config/ghostty/config  # Should show a symlink → ~/.dotfiles/stow/gh
 | Package   | Description                          | Target Path                     |
 |-----------|--------------------------------------|---------------------------------|
 | `ghostty` | [Ghostty](https://ghostty.org) terminal config | `~/.config/ghostty/config`      |
-| `git`     | Global Git config & ignore rules     | `~/.gitconfig`, `~/.gitignore_global` |
-| `ssh`     | SSH configs + 🔐 encrypted aliases   | `~/.ssh/config`, `~/.ssh_aliases.local` |
-| `zsh`     | Zsh shell config + aliases           | `~/.zshrc`, `~/.zshenv`         |
-| `nvim`    | Neovim configuration                 | `~/.config/nvim/`               |
-| `tmux`    | Terminal multiplexer settings        | `~/.tmux.conf`                  |
+| `ssh`     | 🔐 Encrypted private SSH aliases (SOPS + Age) | `~/.ssh_aliases.local`          |
+| `zshrc`   | Zsh shell config + aliases + helper functions | `~/.zshrc`                      |
 
 > 💡 Add new packages by creating `stow/<package-name>/.<path>/` mirroring your `$HOME` structure.
 
@@ -69,8 +72,8 @@ Options:
 
 Examples:
   ./scripts/symlink.sh ghostty           # Normal apply
-  ./scripts/symlink.sh -d git            # Preview git links
-  ./scripts/symlink.sh -f -d nvim        # Force + dry-run (preview overwrites)
+  ./scripts/symlink.sh -d zshrc          # Preview zshrc links
+  ./scripts/symlink.sh -f -d ghostty     # Force + dry-run (preview overwrites)
 ```
 
 ### How It Works
@@ -79,6 +82,33 @@ stow/ghostty/.config/ghostty/config
           ↓
 ~/.config/ghostty/config → ~/.dotfiles/stow/ghostty/.config/ghostty/config
 ```
+
+---
+
+## 🤖 AI Coding Agents
+
+### Updating agents
+
+```bash
+./scripts/update-ai-coding-agent.sh              # update opencode + qwen
+./scripts/update-ai-coding-agent.sh --dry-run    # preview
+./scripts/update-ai-coding-agent.sh --add aider  # extra agent
+```
+
+### Isolated agent sessions in a git worktree (`zshrc` package)
+
+`oc-wt` and `oc-src-wt` create a separate git worktree on a new branch
+`agent/<name>` (or `agent/<timestamp>`), `cd` into it and launch the agent,
+so it does not touch your current branch:
+
+```bash
+oc-wt feat/new-api              # opencode in ../<repo>-agent-feat-new-api
+oc-src-wt feat/new-api          # src code in the same kind of worktree
+```
+
+Base branch is `origin/main`/`origin/master` (after `git fetch`), or current
+`HEAD` if there is no remote. The agent branch is created with `--no-track`.
+After the session the helpers print merge/cleanup hints.
 
 ---
 
@@ -111,9 +141,9 @@ AGE_PUB=$(grep "public key:" ~/.config/sops/age/keys.txt | awk '{print $3}')
 echo "✅ Public key: $AGE_PUB"
 ```
 
-### ⚙️ Configure SOPS (Optional but Recommended)
+### ⚙️ Configure SOPS (Optional, local only)
 
-Create `.sops.yaml` in your repo root to avoid repeating `--age` flags:
+`.sops.yaml` is listed in `.gitignore` and stays local. Create it in the repo root to avoid repeating `--age` flags:
 
 ```yaml
 # ~/.dotfiles/.sops.yaml
@@ -132,15 +162,15 @@ alias deploy-prod='ssh admin@prod.example.com -i ~/.ssh/id_prod'
 alias db-tunnel='ssh -L 5432:localhost:5432 db-admin@prod-db'
 EOF
 
-# 2. Encrypt with SOPS + Age
+# 2. Encrypt with SOPS + Age (--age works even without a local .sops.yaml)
 export SOPS_AGE_KEY_FILE="$HOME/.config/sops/age/keys.txt"
-sops -e stow/ssh/.ssh_aliases.local > stow/ssh/.ssh_aliases.local.age
+sops -e --age "$AGE_PUB" stow/ssh/.ssh_aliases.local > stow/ssh/.ssh_aliases.local.age
 
 # 3. Remove plaintext immediately
 rm stow/ssh/.ssh_aliases.local
 
 # 4. Commit ONLY the encrypted file
-git add stow/ssh/.ssh_aliases.local.age .sops.yaml
+git add stow/ssh/.ssh_aliases.local.age
 git commit -m "feat(ssh): add encrypted private aliases"
 ```
 
@@ -155,8 +185,9 @@ source ~/.ssh_aliases.local
 SOPS_AGE_KEY_FILE="$HOME/.config/sops/age/keys.txt" \
   sops -d stow/ssh/.ssh_aliases.local.age | source /dev/stdin
 
-# Option C: Add alias to ~/.zshrc for easy loading
-echo 'alias load-ssh="SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt sops -d ~/.dotfiles/stow/ssh/.ssh_aliases.local.age | source /dev/stdin"' >> ~/.dotfiles/stow/zshrc/.zshrc
+# Option C: Auto-load on shell start
+# ~/.zshrc already sources ~/.ssh_aliases.local if it exists, so after
+# running ./scripts/load-ssh-aliases.sh the aliases load automatically.
 ```
 
 ### ✏️ Editing Encrypted Files (Add/Change Aliases)
@@ -214,9 +245,9 @@ git commit -m "feat(ssh): update aliases"
 rm -f ~/.ssh_aliases.local ~/.config/sops/decrypted/ssh_aliases.local
 ```
 
-### # Load private aliases (if file exists)
+### 🔄 Auto-load Private Aliases
 
-Add the following to your `~/.zshrc` or `~/.bashrc` for automatic loading:
+`stow/zshrc/.zshrc` already contains this block, so no extra setup is needed:
 
 ```bash
 # Load private aliases (if file exists)
@@ -259,10 +290,8 @@ fi
 - ✅ **Never commit secrets**: Use `.env.example`, `git-crypt`, or SOPS+age
 - ✅ **Test in dry-run mode first**: `./scripts/symlink.sh -d <pkg>`
 - ✅ **Backup before force**: `mv ~/.config/ghostty/config ~/.config/ghostty/config.bak`
-- ✅ **Use global `.gitignore`**:  
-  ```bash
-  git config --global core.excludesfile ~/.dotfiles/.gitignore_global
-  ```
+- ✅ **Keep secrets ignored**: repository `.gitignore` already excludes
+  `.env`, `.env-*`, `.sops.yaml` and the plaintext `stow/ssh/.ssh_aliases.local`.
 
 ### Encrypted Secrets (SOPS+Age)
 | ✅ Do | ❌ Don't |
@@ -273,25 +302,30 @@ fi
 | Use `sops file.age` to edit in-place | Edit `.age` files with a text editor |
 | Set `export EDITOR=nvim` for consistent editing | Leave plaintext files in `/tmp` without shredding |
 
-### Recommended `.gitignore`
+### `.gitignore`
+
+Current repository rules include:
+
 ```gitignore
-# ~/.dotfiles/.gitignore
-# Decrypted secrets
-.config/sops/decrypted/
-.ssh_aliases.local
-*.local
+# Secrets & local-only config
+.env
+.env-*
+.sops.yaml
+stow/ssh/.ssh_aliases.local
 
-# Age/SOPS keys
-.config/sops/age/keys.txt
-*.age.bak
+# Dependency/build output
+vendor/
+bin/
+tmp
 
-# OS/IDE noise
+# OS / IDE noise
 .DS_Store
-Thumbs.db
-*.swp
-.vscode/
+.vscode
 .idea/
 ```
+
+> 🔑 Age private keys live outside the repo (`~/.config/sops/age/keys.txt`)
+> and decrypted secrets go to `~/.config/sops/decrypted/` — never store them here.
 
 ---
 

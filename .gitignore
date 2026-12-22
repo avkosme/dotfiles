@@ -26,3 +26,4 @@ tmp
 .DS_Store
 .~lock*
 .sops.yaml
+stow/ssh/.ssh_aliases.local
