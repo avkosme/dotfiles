@@ -287,3 +287,78 @@ export PATH="$NEO4J_HOME/bin:$PATH"
 alias neo4j-dev-start='neo4j start'
 alias neo4j-dev-stop='neo4j stop'
 alias neo4j-dev-status='neo4j status'
+
+# === Конвертация изображений в PDF (ImageMagick) ===
+# A4, авто-ориентация по EXIF, белый фон, вписывание по центру.
+# Размер страницы в пикселях считается от DPI: 210x297 мм при <density> DPI
+# (300 DPI → 2480x3508, 150 DPI → 1240x1754).
+#
+# Для уменьшения размера файла (по умолчанию):
+#   • DPI 150 вместо 300 (в 4 раза меньше пикселей)
+#   • JPEG quality 70 вместо 85
+#   • -strip: удаление EXIF/XMP/ICC-профилей (метаданные не нужны в PDF)
+#   • -sampling-factor 4:2:0: прореживание цветовых каналов (JPEG chroma subsampling)
+#
+# Использование:
+#   img2pdf *.jpg                        # → out.pdf (150 DPI, q=70)
+#   img2pdf doc.pdf *.jpg                # → doc.pdf
+#   img2pdf -q 60 -d 150 *.jpg           # свои параметры
+#   img2pdf --gray scan*.jpg             # ч/б — для текстовых сканов ещё меньше
+#   img2pdf -d 300 -q 85 hi.pdf *.jpg    # исходное «максимальное» качество
+img2pdf() {
+    if ! command -v magick >/dev/null 2>&1; then
+        echo "❌ magick не найден. Установи: brew install imagemagick" >&2
+        return 1
+    fi
+
+    local quality=70 density=150 gray=0 out="" f files=()
+
+    while (( $# )); do
+        case "$1" in
+            -q|--quality)
+                quality="$2"; shift 2 ;;
+            -d|--density)
+                density="$2"; shift 2 ;;
+            -g|--gray)
+                gray=1; shift ;;
+            -h|--help)
+                echo "Использование: img2pdf [-q quality] [-d dpi] [--gray] [out.pdf] <images...>" >&2
+                return 0 ;;
+            -*)
+                echo "❌ Неизвестный флаг: $1 (см. img2pdf -h)" >&2
+                return 1 ;;
+            *)
+                if [[ "$1" == *.pdf && -z "$out" ]]; then
+                    out="$1"
+                else
+                    files+=("$1")
+                fi
+                shift ;;
+        esac
+    done
+
+    if (( ${#files} == 0 )); then
+        echo "Использование: img2pdf [-q quality] [-d dpi] [--gray] [out.pdf] <images...>" >&2
+        return 1
+    fi
+    [[ -z "$out" ]] && out="out.pdf"
+
+    # Размеры A4 в пикселях: 210x297 мм → (мм * dpi / 25.4), округление.
+    local width=$(( (2100 * density + 127) / 254 ))
+    local height=$(( (2970 * density + 127) / 254 ))
+
+    local extra=()
+    (( gray )) && extra+=(-colorspace Gray) || extra+=(-sampling-factor 4:2:0)
+
+    magick "${files[@]}" \
+        -auto-orient \
+        -strip \
+        -units PixelsPerInch -density "$density" \
+        -resize "${width}x${height}" \
+        -background white -gravity center -extent "${width}x${height}" \
+        "${extra[@]}" \
+        -compress jpeg -quality "$quality" \
+        "$out" || return 1
+
+    echo "✅ Готово: $out (${#files[@]} изображ., ${density} DPI, q=${quality}$( (( gray )) && echo ', gray' ), $(du -h "$out" | cut -f1))"
+}
